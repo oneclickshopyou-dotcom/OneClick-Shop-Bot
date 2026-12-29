@@ -82,6 +82,16 @@ function sanitizeKeywords(value: unknown): string[] | null {
     .slice(0, 25);
 }
 
+interface WebhookDiagnostic {
+  timestamp: string;
+  outcome: 'invalid_signature' | 'received_no_text' | 'processed' | 'send_failed' | 'paused';
+  statusCode: number;
+  messageCount: number;
+  error?: string;
+}
+
+let lastWebhookDiagnostic: WebhookDiagnostic | null = null;
+
 export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', true);
@@ -90,7 +100,10 @@ export function createApiApp(): express.Express {
     express.json({
       limit: '1mb',
       verify: (req, _res, buf) => {
-        (req as RawBodyRequest).rawBody = Buffer.from(buf);
+        const rawReq = req as RawBodyRequest;
+        if (!rawReq.rawBody) {
+          rawReq.rawBody = Buffer.from(buf);
+        }
       },
     })
   );
@@ -109,22 +122,52 @@ export function createApiApp(): express.Express {
     res.status(result.status).json({ error: result.message || 'Verification failed' });
   });
 
+  // Non-sensitive diagnostic check showing only the outcome of the last POST /api/webhook call
+  app.get('/api/webhook-status', (_req: Request, res: Response) => {
+    res.json({
+      lastWebhook: lastWebhookDiagnostic,
+      hasAppSecret: Boolean(process.env.WHATSAPP_APP_SECRET?.trim()),
+    });
+  });
+
   // Meta WhatsApp Cloud API Webhook Receiver
   // Awaited before returning so serverless runtimes (Netlify) finish sending the WhatsApp reply.
   app.post('/api/webhook', async (req: RawBodyRequest, res: Response) => {
     const signature = req.get('x-hub-signature-256');
     if (!verifyWebhookSignature(req.rawBody, signature)) {
+      lastWebhookDiagnostic = {
+        timestamp: new Date().toISOString(),
+        outcome: 'invalid_signature',
+        statusCode: 401,
+        messageCount: 0,
+        error: 'Signature header did not match WHATSAPP_APP_SECRET',
+      };
       res.status(401).json({ error: 'Invalid webhook signature' });
       return;
     }
 
     const messages = extractTextMessages(req.body);
+    if (messages.length === 0) {
+      lastWebhookDiagnostic = {
+        timestamp: new Date().toISOString(),
+        outcome: 'received_no_text',
+        statusCode: 200,
+        messageCount: 0,
+      };
+    }
+
     for (const msg of messages) {
       if (!rememberMessageId(msg.id)) {
         continue;
       }
       const replyResult = await generateBotReply(msg.text);
       if (replyResult.matchedBy === 'paused') {
+        lastWebhookDiagnostic = {
+          timestamp: new Date().toISOString(),
+          outcome: 'paused',
+          statusCode: 200,
+          messageCount: messages.length,
+        };
         appendLog({
           source: 'whatsapp',
           sender: msg.from,
@@ -137,6 +180,13 @@ export function createApiApp(): express.Express {
       }
 
       const sendResult = await sendWhatsAppTextMessage(msg.from, replyResult.replyText);
+      lastWebhookDiagnostic = {
+        timestamp: new Date().toISOString(),
+        outcome: sendResult.sent ? 'processed' : 'send_failed',
+        statusCode: 200,
+        messageCount: messages.length,
+        error: sendResult.error,
+      };
       appendLog({
         source: 'whatsapp',
         sender: msg.from,
