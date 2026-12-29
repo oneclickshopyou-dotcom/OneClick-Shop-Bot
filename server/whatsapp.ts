@@ -116,7 +116,8 @@ export async function sendWhatsAppTextMessage(
   to: string,
   text: string
 ): Promise<{ sent: boolean; error?: string }> {
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim();
+  const rawAccessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() ?? '';
+  const accessToken = rawAccessToken.replace(/^Bearer\s+/i, '').trim();
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim();
 
   if (!accessToken || !phoneNumberId) {
