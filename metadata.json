@@ -1,0 +1,6 @@
+{
+  "name": "WABot Studio",
+  "description": "Single-business WhatsApp Cloud API auto-reply bot dashboard with keyword rules, live simulator, AI fallback, and Sinhala setup guide.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
