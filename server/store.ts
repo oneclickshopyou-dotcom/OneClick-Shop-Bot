@@ -11,7 +11,10 @@ interface BotStoreData {
   logs: MessageLog[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_SERVERLESS = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = IS_SERVERLESS
+  ? path.resolve('/tmp', 'wabot-data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'bot-store.json');
 
 function assertSafeStorePath(targetPath: string): void {
